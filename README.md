@@ -389,13 +389,39 @@ queryOptions: {
 
 ## 🔨 开发指南
 
-### 获取乘客加密信息
+### 获取乘客加密信息（常用乘客抓包）
 
-1. 登录 [12306 官网](https://www.12306.cn)
-2. 打开浏览器开发者工具（F12）
-3. 进入订票页面，选择乘客
-4. 在 Network 面板找到 `checkOrderInfo` 请求
-5. 查看 `passengerTicketStr` 和 `oldPassengerStr` 参数
+`userList` 中的 `passengerTicketStr` 和 `oldPassengerStr` 无法手工拼出，需要从自己账号的订单请求中获取。推荐一次只勾选一位常用乘客，方便逐项配置。
+
+1. 用电脑浏览器登录 [12306 官网](https://www.12306.cn)，进入“车票预订”，选择出发站、到达站和日期，点击“查询”。
+2. 按 `F12` 打开开发者工具，切换到 **Network** 面板，勾选 **Preserve log**，过滤类型选择 **Fetch/XHR**。
+3. 在页面勾选要配置的常用乘客，点击“提交订单”。
+4. 在 Network 列表中找到 `checkOrderInfo` 请求（也可以在过滤框输入 `checkOrderInfo`）。如果请求没有出现，确认 Preserve log 已勾选，然后重新提交一次。
+5. 打开该请求的 **Payload → Form Data**，找到 `passengerTicketStr` 和 `oldPassengerStr`。
+6. 复制这两个字段的值；如果浏览器显示的是 URL 编码后的内容，请先解码。
+
+#### 转换到 `scripts/config.js`（重要）
+
+`placeOrder.js` 会自动在 `passengerTicketStr` 前面拼接席别代码，因此配置时要删掉抓包结果最前面的席别字段，保留后面的逗号。例如抓包得到：
+
+```text
+O,0,1,张三,1,430521********1234,,N,加密字符串
+```
+
+配置时写成：
+
+```javascript
+{
+    passengerTicketStr: ',0,1,张三,1,430521********1234,,N,加密字符串',
+    oldPassengerStr: '张三,1,430521********1234,1_'
+}
+```
+
+- `oldPassengerStr` 原样复制即可，末尾的 `_` 不要删除。
+- 抓包得到的 `passengerTicketStr` 包含乘客姓名、证件号和加密信息，属于敏感数据；不要提交到 Git、发给他人或写入公开日志。
+- 需要多位乘客时，在 `userList` 中为每位乘客各放一项，并分别抓取。建议每次只勾选一位乘客，避免一次多乘客请求中的字段拼接导致错位。
+- 加密字段与账号/会话有关，可能过期；如果提交订单时提示乘客信息无效，请重新登录并重新抓取。
+- 不要向任何人提供账号密码、Cookie 或验证码。
 
 ### API 接口
 
@@ -430,6 +456,12 @@ pm2 logs
 | Redis 连接失败  | 启动 Redis：`systemctl start redis`         |
 | Cookie 失效频繁 | 增加查询间隔，减少并发任务数                |
 | 邮件发送失败    | 确认使用授权码（不是密码），检查 SMTP 配置  |
+| 抓不到 `checkOrderInfo` | 确认已点击“提交订单”、勾选 Preserve log，并在 Fetch/XHR 中搜索该请求 |
+| 乘客信息无效    | 重新登录 12306，按上文重新抓取 `passengerTicketStr` |
+
+### 账号与风控提示
+
+自动化查询和提交订单可能触发 12306 的验证码、额外校验或账号风控，是否限制账号由 12306 的风控策略决定，本项目无法保证。请优先使用官方的候补购票功能，避免高频请求、长时间占用账号、多人共用账号或频繁切换 IP；不要使用来源不明的 Cookie 或第三方账号。
 
 ### 性能优化
 
